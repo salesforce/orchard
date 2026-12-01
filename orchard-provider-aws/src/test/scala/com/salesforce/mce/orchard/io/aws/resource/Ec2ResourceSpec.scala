@@ -46,10 +46,11 @@ class Ec2ResourceSpec extends AnyWordSpec {
       assert(specs.map(tagMap) === Seq(expected, expected))
     }
 
-    "apply only Name when no tags are given" in {
-      Ec2Resource
-        .tagSpecifications("my-instance", Seq.empty, tagVolumes = true)
-        .foreach(spec => assert(tagMap(spec) === Map("Name" -> "my-instance")))
+    "apply only Name to the instance and the volumes when no tags are given" in {
+      val specs = Ec2Resource.tagSpecifications("my-instance", Seq.empty, tagVolumes = true)
+      val nameOnly = Map("Name" -> "my-instance")
+      assert(specs.map(_.resourceType()) === Seq(ResourceType.INSTANCE, ResourceType.VOLUME))
+      assert(specs.map(tagMap) === Seq(nameOnly, nameOnly))
     }
 
     "tag only the instance when volume tagging is disabled" in {
