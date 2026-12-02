@@ -28,6 +28,8 @@ case class ProviderSettings(config: Config) {
   lazy val emrThrottlingBaseDelay = config.getDuration("aws.client.emr.retry.throttlingBaseDelay")
   lazy val emrThrottlingMaxBackoff = config.getDuration("aws.client.emr.retry.throttlingMaxBackoff")
   lazy val emrApiCallTimeout = config.getDuration("aws.client.emr.apiCallTimeout")
+
+  lazy val ec2TagVolumesEnabled = config.getBoolean("aws.client.ec2.tagVolumes.enabled")
 }
 
 object ProviderSettings {

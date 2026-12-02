@@ -17,7 +17,7 @@ import software.amazon.awssdk.services.ssm.model.{
   InstanceInformationStringFilter
 }
 
-import com.salesforce.mce.orchard.io.aws.Client
+import com.salesforce.mce.orchard.io.aws.{Client, ProviderSettings}
 import com.salesforce.mce.orchard.io.ResourceIO
 import com.salesforce.mce.orchard.model.Status
 import com.salesforce.mce.orchard.util.RetryHelper._
@@ -55,14 +55,8 @@ case class Ec2Resource(name: String, spec: Ec2Resource.Spec, lastAttempt: Boolea
         logger.debug(s"no tags given")
       case Some(ts) =>
         logger.debug(s"spec.tags=${spec.tags}")
-        val distTags = ts.map(tag => (tag.key, tag.value)).toMap ++ Map("Name" -> name)
-        val tags2 = distTags.toSeq.map { case (k, v) => Tag.builder().key(k).value(v).build() }
         builder.tagSpecifications(
-          TagSpecification
-            .builder()
-            .resourceType(ResourceType.INSTANCE)
-            .tags(tags2: _*)
-            .build()
+          Ec2Resource.tagSpecifications(name, ts, ProviderSettings().ec2TagVolumesEnabled): _*
         )
     }
 
@@ -222,6 +216,22 @@ case class Ec2Resource(name: String, spec: Ec2Resource.Spec, lastAttempt: Boolea
 }
 
 object Ec2Resource {
+
+  // Tag the instance and, when tagVolumes is set, every EBS volume RunInstances creates with it
+  private[resource] def tagSpecifications(
+    name: String,
+    ts: Seq[AwsTag],
+    tagVolumes: Boolean
+  ): Seq[TagSpecification] = {
+    val distTags = ts.map(tag => (tag.key, tag.value)).toMap ++ Map("Name" -> name)
+    val tags2 = distTags.toSeq.map { case (k, v) => Tag.builder().key(k).value(v).build() }
+    val resourceTypes =
+      if (tagVolumes) Seq(ResourceType.INSTANCE, ResourceType.VOLUME) else Seq(ResourceType.INSTANCE)
+    resourceTypes.map { rt =>
+      TagSpecification.builder().resourceType(rt).tags(tags2: _*).build()
+    }
+  }
+
   case class InstSpec(ec2InstanceId: String)
 
   implicit val instSpecWrites: Writes[InstSpec] = Json.writes[InstSpec]
