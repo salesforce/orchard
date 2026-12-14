@@ -57,7 +57,8 @@ object ResourceMgr {
     rscType: String,
     rscSpec: JsValue,
     terminateAfter: FiniteDuration,
-    timers: TimerScheduler[ResourceMgr.Msg]
+    timers: TimerScheduler[ResourceMgr.Msg],
+    instanceMaxRestarts: Int
   )
 
   def apply(
@@ -93,7 +94,8 @@ object ResourceMgr {
         resourceR.resourceType,
         resourceR.resourceSpec,
         terminateAfterDuration,
-        timers
+        timers,
+        orchardSettings.resourceInstanceMaxRestarts
       )
 
       resourceR.status match {
@@ -403,16 +405,26 @@ object ResourceMgr {
 
     rscIOResult match {
       case JsSuccess(resourceIO, _) =>
+        // a restart re-reads the instance row and re-arms the terminate-after timer
         val rscInst = ctx.spawn(
-          ResourceInstance(
-            ctx.self,
-            database,
-            ps.workflowId,
-            ps.resourceId,
-            instId,
-            resourceIO,
-            ps.terminateAfter
-          ),
+          Behaviors
+            .supervise(
+              ResourceInstance(
+                ctx.self,
+                database,
+                ps.workflowId,
+                ps.resourceId,
+                instId,
+                resourceIO,
+                ps.terminateAfter
+              )
+            )
+            .onFailure[Exception](
+              SupervisorStrategy
+                .restartWithBackoff(5.seconds, 2.minutes, 0.2)
+                .withMaxRestarts(ps.instanceMaxRestarts)
+                .withResetBackoffAfter(10.minutes)
+            ),
           s"inst-$instId"
         )
         Right(rscInst)

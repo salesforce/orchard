@@ -11,6 +11,7 @@ import java.time.{Duration => JDuration, LocalDateTime}
 
 import scala.concurrent.duration._
 import scala.jdk.DurationConverters._
+import scala.util.Try
 
 import org.apache.pekko.actor.typed._
 import org.apache.pekko.actor.typed.scaladsl._
@@ -98,7 +99,15 @@ object ResourceInstance {
         ps.resourceIO.create() match {
           case Right(instSpec) =>
             ps.ctx.log.info(s"${ps.ctx.self} (pending) created resource instSpec=$instSpec")
-            ps.database.sync(ps.query.setActivated(instSpec))
+            Try(ps.database.sync(ps.query.setActivated(instSpec))).failed.foreach { exp =>
+              // the spec is not persisted, so a restart would create another resource; tear it
+              // down before failing
+              ps.ctx.log.error(s"${ps.ctx.self} (pending) unable to record created resource", exp)
+              ps.resourceIO.terminate(instSpec).left.foreach { termExp =>
+                ps.ctx.log.error(s"${ps.ctx.self} (pending) resource may still be alive", termExp)
+              }
+              throw exp
+            }
             ps.timers.startSingleTimer(GetResourceInstSpec(replyTo), ResourceCheckDelay)
             activating(ps, instSpec)
           case Left(exp) =>
