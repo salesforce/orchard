@@ -189,12 +189,13 @@ case class EmrResource(
   }
 
   private def getStatus(spec: EmrResource.InstSpec) = {
-    val response = Client
-      .emr()
-      .describeCluster(DescribeClusterRequest.builder().clusterId(spec.clusterId).build())
-      .retry()
+    val response = retryToEither {
+      Client
+        .emr()
+        .describeCluster(DescribeClusterRequest.builder().clusterId(spec.clusterId).build())
+    }
 
-    response.cluster().status().state() match {
+    response.flatMap(_.cluster().status().state() match {
       case ClusterState.BOOTSTRAPPING =>
         Right(Status.Activating)
       case ClusterState.RUNNING =>
@@ -211,7 +212,7 @@ case class EmrResource(
         Right(Status.Running)
       case ClusterState.UNKNOWN_TO_SDK_VERSION =>
         Left(new Exception("UNKNOWN_TO_SDK_VERSION"))
-    }
+    })
 
   }
 
@@ -222,20 +223,17 @@ case class EmrResource(
       valid => getStatus(valid)
     )
 
-  private def terminate(spec: EmrResource.InstSpec) = {
+  private def terminate(spec: EmrResource.InstSpec) = retryToEither {
     Client
       .emr()
       .terminateJobFlows(TerminateJobFlowsRequest.builder().jobFlowIds(spec.clusterId).build())
-      .retry()
-
-    Status.Finished
-  }
+  }.map(_ => Status.Finished)
 
   override def terminate(instSpec: JsValue): Either[Throwable, Status.Value] = instSpec
     .validate[EmrResource.InstSpec]
     .fold(
       invalid => Left(InvalidJsonException.raise(invalid)),
-      valid => Right(terminate(valid))
+      valid => terminate(valid)
     )
 
 }
